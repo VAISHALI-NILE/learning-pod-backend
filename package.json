@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "src/app.js",
   "scripts": {
-    "test": "node --test --test-concurrency=1 test/",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
     "start": "node src/app.js",
     "dev": "node --watch src/app.js",
     "migrate": "node scripts/migrate-legacy.js"
