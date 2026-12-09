@@ -15,8 +15,14 @@ const router = express.Router();
 router.use(requireAuth);
 
 const PEOPLE = "first_name last_name avatar_file";
-const populateSession = (q) =>
-  q.populate("pod", "pod_name").populate("created_by", PEOPLE).populate("attendees", PEOPLE).populate("checkins.user", PEOPLE);
+const SESSION_POPULATE = [
+  { path: "pod", select: "pod_name" },
+  { path: "created_by", select: PEOPLE },
+  { path: "attendees", select: PEOPLE },
+  { path: "checkins.user", select: PEOPLE },
+];
+// Works for both queries and documents (document.populate returns a promise).
+const populateSession = (q) => q.populate(SESSION_POPULATE);
 
 const memberIds = (pod) => pod.members.map((m) => m.user_id);
 
