@@ -8,7 +8,7 @@ const common = { standardHeaders: "draft-7", legacyHeaders: false, skip };
 const authLimiter = rateLimit({
   ...common,
   windowMs: 15 * 60 * 1000,
-  limit: 20,
+  limit: Number(process.env.AUTH_RATE_LIMIT) || 20,
   message: { message: "Too many attempts. Please wait a few minutes and try again." },
 });
 
@@ -16,7 +16,7 @@ const authLimiter = rateLimit({
 const writeLimiter = rateLimit({
   ...common,
   windowMs: 60 * 1000,
-  limit: 60,
+  limit: Number(process.env.WRITE_RATE_LIMIT) || 60,
   message: { message: "You're doing that a bit too fast. Please slow down." },
 });
 
