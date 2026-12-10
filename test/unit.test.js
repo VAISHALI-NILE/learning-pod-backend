@@ -77,3 +77,11 @@ test("regex escaping and token helpers", () => {
   const jwt = signAccessToken({ _id: "abc", token_version: 3 });
   assert.equal(verifyAccessToken(jwt).tv, 3);
 });
+
+test("public assets can be embedded by a frontend on another site", async () => {
+  const request = require("supertest");
+  const { createApp } = require("../src/server");
+  const res = await request(createApp()).get("/");
+  assert.equal(res.headers["cross-origin-resource-policy"], "cross-origin");
+  assert.equal(res.headers["x-powered-by"], undefined);
+});

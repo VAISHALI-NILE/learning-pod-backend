@@ -11,7 +11,10 @@ function createApp() {
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxy);
 
-  app.use(helmet({ crossOriginResourcePolicy: { policy: "same-site" } }));
+  // The frontend is served from a different site (e.g. vercel.app vs onrender.com), so
+  // public assets such as avatars must be embeddable cross-site. Access to private
+  // data is still enforced by auth and the CORS allowlist.
+  app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(cors({
     origin(origin, cb) {
       // Allow non-browser clients (no Origin) and configured frontends only.

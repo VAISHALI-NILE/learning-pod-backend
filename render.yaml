@@ -1,0 +1,27 @@
+# Render Blueprint for the Learning Pod API.
+# Creates a NEW web service; it does not modify any existing Render service.
+# In Render: New > Blueprint, pick this repository and the branch to deploy.
+# Values marked `sync: false` are entered in the Render dashboard, never committed.
+# Optional: add SMTP_URL later (Environment tab) to send password reset emails.
+services:
+  - type: web
+    name: learning-pod-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: APP_URL
+        sync: false
