@@ -1,18 +1,11 @@
 const mongoose = require("mongoose");
 
-// Your MongoDB URI should include the cluster URL and optional database name
-const mongoDB_URI =
-  "mongodb+srv://influcoder:nile%40064@learning-pod.0jdk9.mongodb.net/learning_pod?retryWrites=true&w=majority";
+mongoose.set("strictQuery", true);
 
-// Connect to MongoDB
-mongoose
-  .connect(mongoDB_URI, {
-    useNewUrlParser: true,
-    useUnifiedTopology: true,
-  })
-  .then(() => {
-    console.log("MongoDB connected successfully");
-  })
-  .catch((err) => {
-    console.error("MongoDB connection error:", err);
-  });
+async function connectDatabase(uri) {
+  if (!uri) throw new Error("MONGODB_URI is not set");
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000 });
+  return mongoose.connection;
+}
+
+module.exports = { connectDatabase };

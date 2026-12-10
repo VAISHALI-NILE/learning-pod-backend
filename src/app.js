@@ -1,49 +1,20 @@
-require("dotenv").config({ path: "./.env" });
+// Entry point (kept at src/app.js so existing hosting start commands keep working).
+const { config, assertConfig } = require("./config/env");
+const { connectDatabase } = require("./config/mongoConn");
+const { createApp } = require("./server");
 
-const express = require("express");
-const cors = require("cors");
-const bodyParser = require("body-parser");
-const http = require("http");
-const setupSocket = require("./socket");
-const protectedRoute = require("./routes/protected");
-const signupRoute = require("./routes/signup");
-const loginRoute = require("./routes/login");
-const DB_connection = require("./config/mongoConn");
-const createPodRoute = require("./routes/pods");
-const joinPodRoute = require("./routes/join");
-const tasksRoute = require("./routes/tasks");
-const messagesRoute = require("./routes/messages");
-const fileUploadRoutes = require("./routes/fileUpload");
-const resourceShareRoutes = require("./routes/resource");
-const notificationRoute = require("./routes/notification");
+async function main() {
+  assertConfig();
+  await connectDatabase(config.mongoUri);
+  console.log("MongoDB connected");
+  const app = createApp();
+  const server = app.listen(config.port, () => console.log(`Learning Pod API listening on :${config.port}`));
+  const shutdown = () => server.close(() => process.exit(0));
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+}
 
-const resource = require("./routes/resource");
-const app = express();
-const PORT = process.env.PORT || 8000;
-
-console.log("process", process.env.PRIVATE_KEY);
-console.log("port", process.env.PORT);
-
-// Middleware to parse JSON bodies
-app.use(express.json());
-app.use(bodyParser.json());
-app.use(cors());
-
-app.use("/files", express.static("files"));
-
-// Import routes
-app.use("/", protectedRoute);
-app.use("/signup", signupRoute);
-app.use("/login", loginRoute);
-app.use("/create", createPodRoute);
-app.use("/join", joinPodRoute);
-app.use("/tasks", tasksRoute);
-app.use("/messages", messagesRoute);
-app.use("/files", fileUploadRoutes);
-app.use("/resource-share", resourceShareRoutes);
-app.use("/notification", notificationRoute);
-
-// Start the server
-app.listen(PORT, () => {
-  console.log(`Server is running at http://localhost:${PORT}`);
+main().catch((err) => {
+  console.error("Failed to start:", err.message);
+  process.exit(1);
 });
