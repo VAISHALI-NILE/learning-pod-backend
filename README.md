@@ -22,7 +22,7 @@ All configuration comes from environment variables. Nothing secret lives in the 
 | --- | --- | --- |
 | `DATABASE_URL` | yes in production | PostgreSQL connection string, e.g. from Neon (`postgresql://user:pass@host/db?sslmode=require`). In development it defaults to `pglite://./.data/dev`, an embedded Postgres that needs no server |
 | `JWT_SECRET` | yes in production | 32+ random characters used to sign access tokens |
-| `CORS_ORIGINS` | yes in production | Comma-separated frontend origins, e.g. `https://learningpod.app` |
+| `CORS_ORIGINS` | yes in production | Comma-separated frontend origins, e.g. `https://learningpod.app`. A `*` matches one host label part (letters, digits, `-`, never a dot), e.g. `https://myapp-*-myteam.vercel.app` for every Vercel preview of one project |
 | `APP_URL` | recommended | Public frontend URL, used in password reset links |
 | `SMTP_URL` | optional | SMTP connection string for password reset emails (see below) |
 | `MAIL_FROM` | optional | Sender address for emails |

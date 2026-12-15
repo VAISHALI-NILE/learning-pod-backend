@@ -102,3 +102,17 @@ test("validation messages are written for people", () => {
   const session = S.sessionCreate.safeParse({ title: "Review", starts_at: "not a date" });
   assert.equal(session.error.issues.find((i) => i.path[0] === "starts_at").message, "Pick a valid date and time");
 });
+
+test("CORS allowlist supports exact origins and per-project preview patterns", () => {
+  const { compileOrigins } = require("../src/lib/origins");
+  const ok = compileOrigins(["https://learningpod.app", "https://lp-frontend-*-team.vercel.app"]);
+  assert.equal(ok("https://learningpod.app"), true);
+  assert.equal(ok("https://learningpod.app/"), true);
+  assert.equal(ok("https://lp-frontend-abc123-team.vercel.app"), true);
+  assert.equal(ok("https://lp-frontend-git-feature-x-team.vercel.app"), true);
+  assert.equal(ok("https://lp-frontend-x.evil.com-team.vercel.app"), false); // * never matches a dot
+  assert.equal(ok("https://lp-frontend-abc-team.vercel.app.evil.com"), false);
+  assert.equal(ok("https://other-abc-team.vercel.app"), false);
+  assert.equal(ok("http://lp-frontend-abc-team.vercel.app"), false);
+  assert.equal(ok("https://evil.example"), false);
+});

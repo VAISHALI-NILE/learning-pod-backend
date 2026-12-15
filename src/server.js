@@ -3,10 +3,12 @@ const cors = require("cors");
 const helmet = require("helmet");
 const compression = require("compression");
 const { config } = require("./config/env");
+const { compileOrigins } = require("./lib/origins");
 const { sanitize } = require("./middleware/sanitize");
 const { notFoundHandler, errorHandler } = require("./middleware/errors");
 
 function createApp() {
+  const allowedOrigin = compileOrigins(config.corsOrigins);
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", config.trustProxy);
@@ -18,7 +20,7 @@ function createApp() {
   app.use(cors({
     origin(origin, cb) {
       // Allow non-browser clients (no Origin) and configured frontends only.
-      if (!origin || config.corsOrigins.includes(origin.replace(/\/$/, ""))) return cb(null, true);
+      if (!origin || allowedOrigin(origin)) return cb(null, true);
       return cb(null, false);
     },
     methods: ["GET", "POST", "PATCH", "PUT", "DELETE"],
