@@ -50,7 +50,7 @@ const httpUrl = z
 const podFields = {
   name: trimmed(80).min(3, "Give your pod a name (3+ characters)"),
   description: trimmed(1000).min(10, "Describe what the pod is about (10+ characters)"),
-  subject: z.enum(SUBJECTS, { errorMap: () => ({ message: "Choose a subject" }) }),
+  subject: z.enum(SUBJECTS, { error: "Choose a subject" }),
   tags: tags(8).default([]),
   goals: z.array(trimmed(140).min(1)).max(6).default([]),
   max_members: z.coerce.number().int().min(2, "At least 2 members").max(200, "At most 200 members").default(30),
@@ -75,7 +75,7 @@ const sessionFields = {
   title: trimmed(100).min(3, "Give the session a title"),
   topic: trimmed(80).default(""),
   description: trimmed(1000).default(""),
-  starts_at: z.coerce.date({ errorMap: () => ({ message: "Pick a valid date and time" }) }),
+  starts_at: z.coerce.date({ error: "Pick a valid date and time" }),
   duration_minutes: z.coerce.number().int().min(15, "At least 15 minutes").max(480, "At most 8 hours").default(60),
   location: z.union([httpUrl, trimmed(300)]).default(""),
 };

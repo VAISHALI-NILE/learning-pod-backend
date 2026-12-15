@@ -95,3 +95,10 @@ test("ids must be UUIDs and like-patterns escape wildcards", () => {
   assert.equal(isId("'; drop table users; --"), false);
   assert.equal(likePattern("50%_off\\"), "%50\\%\\_off\\\\%");
 });
+
+test("validation messages are written for people", () => {
+  const pod = S.podCreate.safeParse({ name: "abc", description: "0123456789x", subject: "Nope" });
+  assert.equal(pod.error.issues.find((i) => i.path[0] === "subject").message, "Choose a subject");
+  const session = S.sessionCreate.safeParse({ title: "Review", starts_at: "not a date" });
+  assert.equal(session.error.issues.find((i) => i.path[0] === "starts_at").message, "Pick a valid date and time");
+});
