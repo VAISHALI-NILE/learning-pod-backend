@@ -5,3 +5,4 @@ node_modules
 serviceAccount.json
 src/serviceAccount.json
 coverage
+.data/

@@ -1,5 +1,5 @@
-// Strip keys that could be interpreted as MongoDB operators ($gt, $where, a.b)
-// from user-controlled objects to prevent NoSQL injection.
+// Defence in depth: strip operator-like keys ($gt, $where, a.b) from user input.
+// All SQL is parameterised, and zod schemas reject unexpected types.
 function clean(value) {
   if (Array.isArray(value)) return value.map(clean);
   if (value && typeof value === "object" && !(value instanceof Buffer)) {

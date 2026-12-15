@@ -3,7 +3,7 @@ const crypto = require("crypto");
 const { config } = require("../config/env");
 
 function signAccessToken(user) {
-  return jwt.sign({ sub: String(user._id), tv: user.token_version || 0 }, config.jwtSecret, {
+  return jwt.sign({ sub: String(user.id), tv: user.token_version || 0 }, config.jwtSecret, {
     expiresIn: config.jwtExpiresIn,
     algorithm: "HS256",
   });

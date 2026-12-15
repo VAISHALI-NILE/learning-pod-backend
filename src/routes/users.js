@@ -1,26 +1,27 @@
 const express = require("express");
-const User = require("../models/users");
-const Pod = require("../models/pods");
-const StoredFile = require("../models/storedFile");
-const Activity = require("../models/activity");
+const { db } = require("../db");
+const { POD_SELECT } = require("../db/queries");
 const S = require("../lib/schemas");
 const { validate } = require("../middleware/validate");
-const { requireAuth } = require("../middleware/auth");
+const { requireAuth, USER_COLUMNS } = require("../middleware/auth");
 const { writeLimiter } = require("../middleware/rateLimit");
 const { asyncHandler, notFound } = require("../lib/errors");
-const { assertId } = require("../lib/objectId");
-const { escapeRegex } = require("../lib/text");
-const { selfUser, profileUser, podSummary, publicUser } = require("../services/serialize");
+const { assertId } = require("../lib/ids");
+const { likePattern } = require("../lib/text");
+const { selfUser, profileUser, podSummary, activityView } = require("../services/serialize");
 const { avatarUpload, checkFile, AVATAR_TYPES } = require("../services/uploads");
 
 const router = express.Router();
 
+const PROFILE_FIELDS = ["first_name", "last_name", "institution", "academic_level", "bio", "interests", "show_institution", "discoverable", "onboarded"];
+
 // Avatars are served without auth so they can be used in <img> tags.
 router.get("/users/:id/avatar", asyncHandler(async (req, res) => {
   assertId(req.params.id, "User");
-  const user = await User.findById(req.params.id, "avatar_file");
-  if (!user || !user.avatar_file) throw notFound("No avatar.");
-  const file = await StoredFile.findById(user.avatar_file).select("+data");
+  const file = await db.one(
+    `select f.data, f.content_type from users u join stored_files f on f.id = u.avatar_file_id where u.id = $1`,
+    [req.params.id],
+  );
   if (!file) throw notFound("No avatar.");
   res.set({
     "Content-Type": file.content_type,
@@ -35,84 +36,113 @@ router.get("/users/:id/avatar", asyncHandler(async (req, res) => {
 router.use(requireAuth);
 
 router.patch("/users/me", writeLimiter, validate(S.profile), asyncHandler(async (req, res) => {
-  Object.assign(req.user, req.body);
-  await req.user.save();
-  res.json({ user: selfUser(req.user) });
+  const keys = PROFILE_FIELDS.filter((k) => req.body[k] !== undefined);
+  let user = req.user;
+  if (keys.length) {
+    const sets = keys.map((k, i) => `${k} = $${i + 2}`).join(", ");
+    user = await db.one(
+      `update users set ${sets}, updated_at = now() where id = $1 returning ${USER_COLUMNS}`,
+      [req.user.id, ...keys.map((k) => req.body[k])],
+    );
+  }
+  res.json({ user: selfUser(user) });
 }));
 
 router.put("/users/me/avatar", writeLimiter, avatarUpload.single("avatar"), asyncHandler(async (req, res) => {
   const type = checkFile(req.file, AVATAR_TYPES);
-  const previous = req.user.avatar_file;
-  const file = await StoredFile.create({
-    data: req.file.buffer, content_type: type, size: req.file.size,
-    file_name: "avatar", owner: req.user._id, purpose: "avatar",
+  const user = await db.tx(async (c) => {
+    const previous = req.user.avatar_file_id;
+    const file = await c.one(
+      `insert into stored_files (data, content_type, size, file_name, owner_id, purpose)
+       values ($1, $2, $3, 'avatar', $4, 'avatar') returning id`,
+      [req.file.buffer, type, req.file.size, req.user.id],
+    );
+    const updated = await c.one(
+      `update users set avatar_file_id = $2, updated_at = now() where id = $1 returning ${USER_COLUMNS}`,
+      [req.user.id, file.id],
+    );
+    if (previous) await c.query("delete from stored_files where id = $1 and purpose = 'avatar'", [previous]);
+    return updated;
   });
-  req.user.avatar_file = file._id;
-  await req.user.save();
-  if (previous) await StoredFile.deleteOne({ _id: previous, purpose: "avatar" });
-  res.json({ user: selfUser(req.user) });
+  res.json({ user: selfUser(user) });
 }));
 
 router.delete("/users/me/avatar", asyncHandler(async (req, res) => {
-  if (req.user.avatar_file) {
-    await StoredFile.deleteOne({ _id: req.user.avatar_file, purpose: "avatar" });
-    req.user.avatar_file = undefined;
-    await req.user.save();
+  let user = req.user;
+  if (user.avatar_file_id) {
+    // The foreign key clears users.avatar_file_id.
+    await db.query("delete from stored_files where id = $1 and purpose = 'avatar'", [user.avatar_file_id]);
+    user = { ...user, avatar_file_id: null };
   }
-  res.json({ user: selfUser(req.user) });
+  res.json({ user: selfUser(user) });
 }));
 
 // Student directory: only students who opted in to being discoverable.
 router.get("/people", validate(S.peopleQuery, "query"), asyncHandler(async (req, res) => {
   const { q, interest, page, limit } = req.validatedQuery;
-  const filter = { discoverable: { $ne: false }, _id: { $ne: req.user._id } };
-  if (interest) filter.interests = interest;
-  if (q) {
-    const rx = new RegExp(escapeRegex(q), "i");
-    filter.$or = [{ first_name: rx }, { last_name: rx }, { interests: rx }];
+  const params = [req.user.id];
+  const where = ["u.discoverable", "u.id <> $1"];
+  if (interest) {
+    params.push(interest);
+    where.push(`$${params.length} = any(u.interests)`);
   }
-  const [items, total] = await Promise.all([
-    User.find(filter).sort({ created_at: -1 }).skip((page - 1) * limit).limit(limit),
-    User.countDocuments(filter),
+  if (q) {
+    params.push(likePattern(q));
+    const n = params.length;
+    where.push(`(u.first_name ilike $${n} or u.last_name ilike $${n} or exists (select 1 from unnest(u.interests) i where i ilike $${n}))`);
+  }
+  const whereSql = where.join(" and ");
+  const [items, count] = await Promise.all([
+    db.query(
+      `select ${USER_COLUMNS} from users u where ${whereSql} order by u.created_at desc limit ${limit} offset ${(page - 1) * limit}`,
+      params,
+    ),
+    db.one(`select count(*)::int as n from users u where ${whereSql}`, params),
   ]);
-  const mine = new Set((req.user.interests || []).map(String));
+  const mine = new Set(req.user.interests || []);
   res.json({
     items: items.map((u) => ({ ...profileUser(u), shared_interests: (u.interests || []).filter((i) => mine.has(i)) })),
-    page, limit, total, pages: Math.ceil(total / limit),
+    page, limit, total: count.n, pages: Math.ceil(count.n / limit),
   });
 }));
 
 router.get("/users/:id", asyncHandler(async (req, res) => {
   assertId(req.params.id, "User");
-  const user = await User.findById(req.params.id);
+  const user = await db.one(`select ${USER_COLUMNS} from users where id = $1`, [req.params.id]);
   if (!user) throw notFound("Student not found.");
-  const self = String(user._id) === String(req.user._id);
-  const memberPods = await Pod.find({ "members.user_id": user._id }).populate("created_by", "first_name last_name avatar_file");
-  const sharesPod = memberPods.some((p) => p.isMember(req.user._id));
+  const self = user.id === req.user.id;
+  const memberPods = await db.query(
+    `${POD_SELECT} where exists (select 1 from pod_members m where m.pod_id = p.id and m.user_id = $2)
+     order by p.updated_at desc`,
+    [req.user.id, user.id],
+  );
+  const sharesPod = memberPods.some((p) => p.viewer_is_member);
   // Hidden profiles are only visible to themselves and to people they study with.
-  if (!self && user.discoverable === false && !sharesPod) throw notFound("Student not found.");
+  if (!self && !user.discoverable && !sharesPod) throw notFound("Student not found.");
 
   // Show public pods, plus private pods the viewer is also in.
-  const visiblePods = memberPods.filter((p) => p.is_public || p.isMember(req.user._id));
-  const activity = await Activity.find({
-    user: user._id,
-    $or: [{ pod: { $in: visiblePods.map((p) => p._id) } }, { pod: null }],
-    type: { $in: ["created_pod", "joined_pod", "attended_session", "shared_resource", "completed_goal"] },
-  }).sort({ created_at: -1 }).limit(10).populate("pod", "pod_name");
-  const attended = await Activity.countDocuments({ user: user._id, type: "attended_session" });
+  const visiblePods = memberPods.filter((p) => p.is_public || p.viewer_is_member);
+  const visibleIds = visiblePods.map((p) => p.id);
+  const [activity, attended] = await Promise.all([
+    db.query(
+      `select a.*, p.name as pod_name from activities a left join pods p on p.id = a.pod_id
+       where a.user_id = $1
+         and a.type in ('created_pod', 'joined_pod', 'attended_session', 'shared_resource', 'completed_goal')
+         and (a.pod_id = any($2::uuid[]) or (a.pod_id is null and a.type = 'completed_goal'))
+       order by a.created_at desc limit 10`,
+      [user.id, visibleIds],
+    ),
+    db.one("select count(*)::int as n from activities where user_id = $1 and type = 'attended_session'", [user.id]),
+  ]);
 
   res.json({
     user: self ? selfUser(user) : profileUser(user),
     is_self: self,
-    created_pods: visiblePods.filter((p) => p.isOwner(user._id)).map((p) => podSummary(p, req.user._id)),
-    joined_pods: visiblePods.filter((p) => !p.isOwner(user._id)).map((p) => podSummary(p, req.user._id)),
-    stats: { pods: visiblePods.length, sessions_attended: attended },
-    activity: activity.map((a) => ({
-      id: String(a._id), type: a.type, label: a.label, created_at: a.created_at,
-      pod: a.pod ? { id: String(a.pod._id), name: a.pod.pod_name } : null,
-    })),
+    created_pods: visiblePods.filter((p) => p.created_by === user.id).map((p) => podSummary(p, req.user.id)),
+    joined_pods: visiblePods.filter((p) => p.created_by !== user.id).map((p) => podSummary(p, req.user.id)),
+    stats: { pods: visiblePods.length, sessions_attended: attended.n },
+    activity: activity.map(activityView),
   });
 }));
 
 module.exports = router;
-module.exports.publicUser = publicUser;

@@ -1,7 +1,7 @@
-// Integration tests against a real MongoDB. See test/helpers.js.
+// Integration tests against a real PostgreSQL database (or embedded PGlite). See test/helpers.js.
 const { describe, test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
-const { setup, teardown, signup, api, podPayload } = require("./helpers");
+const { setup, teardown, signup, api, podPayload, db } = require("./helpers");
 const { outbox } = require("../src/services/mailer");
 
 before(setup);
@@ -383,6 +383,48 @@ describe("dashboard", () => {
     const u = await signup();
     await api(u.token).get("/api/pods/not-an-id").expect(404);
     await api(u.token).get("/api/pods/64b000000000000000000001").expect(404);
+    await api(u.token).get("/api/pods/8f0c6a51-2d1e-4c39-9a57-1b2f3c4d5e6f").expect(404);
+    await api(u.token).get("/api/sessions/8f0c6a51-2d1e-4c39-9a57-1b2f3c4d5e6f").expect(404);
     await api(u.token).get("/api/nope").expect(404);
+  });
+});
+
+describe("database integrity", () => {
+  test("concurrent joins never exceed pod capacity", async () => {
+    const owner = await signup();
+    const { body } = await api(owner.token).post("/api/pods").send(podPayload({ max_members: 3 })).expect(201);
+    const students = await Promise.all([1, 2, 3, 4, 5].map(() => signup()));
+    const results = await Promise.all(students.map((s) => api(s.token).post(`/api/pods/${body.pod.id}/join`)));
+    const ok = results.filter((r) => r.status === 200).length;
+    assert.equal(ok, 2); // owner + 2 = capacity of 3
+    assert.ok(results.filter((r) => r.status !== 200).every((r) => r.status === 409));
+    const pod = await api(owner.token).get(`/api/pods/${body.pod.id}`).expect(200);
+    assert.equal(pod.body.pod.member_count, 3);
+  });
+
+  test("deleting a pod removes everything that belongs to it", async () => {
+    const owner = await signup();
+    const { body } = await api(owner.token).post("/api/pods").send(podPayload()).expect(201);
+    const id = body.pod.id;
+    await api(owner.token).post(`/api/pods/${id}/sessions`).send({ title: "Review", starts_at: new Date(Date.now() + 86400000).toISOString(), duration_minutes: 60 }).expect(201);
+    await api(owner.token).post(`/api/pods/${id}/posts`).send({ body: "Welcome everyone" }).expect(201);
+    await api(owner.token).post(`/api/pods/${id}/resources/file`).field("title", "Notes").attach("file", Buffer.from("plain notes"), { filename: "n.txt", contentType: "text/plain" }).expect(201);
+    await api(owner.token).delete(`/api/pods/${id}`).expect(200);
+    for (const table of ["pod_members", "study_sessions", "pod_posts", "resources", "stored_files", "join_requests", "notifications", "reports"]) {
+      const row = await db.one(`select count(*)::int as n from ${table} where pod_id = $1`, [id]);
+      assert.equal(row.n, 0, `${table} still has rows`);
+    }
+    // Activity history survives without a dangling reference.
+    const act = await db.one("select count(*)::int as n from activities where user_id = $1 and pod_id is null", [owner.user.id]);
+    assert.ok(act.n >= 1);
+  });
+
+  test("search treats wildcards literally", async () => {
+    const owner = await signup();
+    await api(owner.token).post("/api/pods").send(podPayload({ name: "100% Calculus" })).expect(201);
+    const all = await api(owner.token).get("/api/pods?q=%25").expect(200);
+    assert.ok(all.body.items.every((p) => p.name.includes("%") || p.description.includes("%") || p.tags.some((t) => t.includes("%"))));
+    const under = await api(owner.token).get("/api/pods?q=_").expect(200);
+    assert.ok(under.body.items.every((p) => `${p.name}${p.description}${p.tags.join("")}${p.subject}`.includes("_")));
   });
 });

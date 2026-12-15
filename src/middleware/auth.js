@@ -1,8 +1,10 @@
-const User = require("../models/users");
+const { db } = require("../db");
 const { verifyAccessToken } = require("../services/tokens");
 const { unauthorized } = require("../lib/errors");
+const { isId } = require("../lib/ids");
 
-// Resolve the bearer token to a user. Sets req.user or responds 401.
+// Resolve the bearer token to a user. Sets req.user (a users row without the
+// password hash or reset token) or responds 401.
 async function requireAuth(req, _res, next) {
   try {
     const header = req.get("authorization") || "";
@@ -14,8 +16,8 @@ async function requireAuth(req, _res, next) {
     } catch {
       throw unauthorized("Your session has expired. Please sign in again.");
     }
-    const user = await User.findById(payload.sub);
-    if (!user || (user.token_version || 0) !== payload.tv) {
+    const user = isId(payload.sub) ? await db.one(`select ${USER_COLUMNS} from users where id = $1`, [payload.sub]) : null;
+    if (!user || user.token_version !== payload.tv) {
       throw unauthorized("Your session has expired. Please sign in again.");
     }
     req.user = user;
@@ -25,4 +27,8 @@ async function requireAuth(req, _res, next) {
   }
 }
 
-module.exports = { requireAuth };
+// Every users column except secrets.
+const USER_COLUMNS = `id, first_name, last_name, email, role, avatar_file_id, institution, academic_level, bio,
+  interests, show_institution, discoverable, onboarded, token_version, created_at, updated_at`;
+
+module.exports = { requireAuth, USER_COLUMNS };

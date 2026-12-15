@@ -30,10 +30,10 @@ function createApp() {
   app.use(sanitize);
 
   app.get("/", (_req, res) => res.send("Server is Up"));
-  app.get("/api/health", (_req, res) => {
-    const mongoose = require("mongoose");
-    const db = mongoose.connection.readyState === 1 ? "up" : "down";
-    res.status(db === "up" ? 200 : 503).json({ status: db === "up" ? "ok" : "degraded", db });
+  app.get("/api/health", async (_req, res) => {
+    const { db } = require("./db");
+    const up = db.isConnected() && (await db.one("select 1 as ok").catch(() => null)) !== null;
+    res.status(up ? 200 : 503).json({ status: up ? "ok" : "degraded", db: up ? "up" : "down" });
   });
 
   app.use("/api/auth", require("./routes/auth"));

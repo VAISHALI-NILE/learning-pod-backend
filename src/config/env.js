@@ -17,7 +17,8 @@ const config = {
   isProd,
   isTest,
   port: Number(process.env.PORT) || 8000,
-  mongoUri: process.env.MONGODB_URI || "",
+  // postgres://... in production; pglite://memory or pglite://./.data for local use.
+  databaseUrl: process.env.DATABASE_URL || (isProd ? "" : "pglite://./.data/dev"),
   jwtSecret: process.env.JWT_SECRET || (isProd ? "" : "dev-only-insecure-secret-change-me"),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
   // Comma separated list of allowed browser origins, e.g. https://learningpod.app
@@ -31,7 +32,8 @@ const config = {
 
 function assertConfig() {
   const missing = [];
-  if (!config.mongoUri && !isTest) missing.push("MONGODB_URI");
+  if (!config.databaseUrl) missing.push("DATABASE_URL");
+  if (isProd && config.databaseUrl.startsWith("pglite:")) missing.push("DATABASE_URL (a PostgreSQL connection string)");
   if (isProd && (!config.jwtSecret || config.jwtSecret.length < 32)) missing.push("JWT_SECRET (min 32 chars)");
   if (isProd && config.corsOrigins.length === 0) missing.push("CORS_ORIGINS");
   if (missing.length) {

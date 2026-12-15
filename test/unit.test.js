@@ -6,7 +6,6 @@ const S = require("../src/lib/schemas");
 const { checkFile, AVATAR_TYPES, RESOURCE_TYPES, safeFileName } = require("../src/services/uploads");
 const { profileUser, selfUser, podSummary } = require("../src/services/serialize");
 const { sanitize } = require("../src/middleware/sanitize");
-const { escapeRegex } = require("../src/lib/text");
 const { createResetToken, hashToken, signAccessToken, verifyAccessToken } = require("../src/services/tokens");
 
 test("signup schema enforces password strength and normalises email", () => {
@@ -45,37 +44,39 @@ test("upload sniffing trusts file bytes, not names", () => {
 });
 
 test("public profile never exposes email or hidden institution", () => {
-  const u = { _id: "64b000000000000000000001", first_name: "Ada", last_name: "L", email: "ada@x.com", institution: "MIT", show_institution: false, password: "hash" };
+  const u = { id: "8f0c6a51-2d1e-4c39-9a57-1b2f3c4d5e6f", first_name: "Ada", last_name: "L", email: "ada@x.com", institution: "MIT", show_institution: false, password_hash: "hash" };
   const p = profileUser(u);
   assert.equal(p.email, undefined);
-  assert.equal(p.password, undefined);
+  assert.equal(p.password_hash, undefined);
+  assert.equal(selfUser(u).password_hash, undefined);
   assert.equal(p.institution, "");
   assert.equal(selfUser(u).email, "ada@x.com");
 });
 
 test("pod summary does not leak the invite code and reports membership", () => {
-  const pod = { _id: "p1", pod_name: "X", unique_code: "SECRET", created_by: "u1", members: [{ user_id: "u1" }, { user_id: "u2" }], is_public: true };
+  const pod = { id: "p1", name: "X", invite_code: "SECRET", created_by: "u1", member_count: 2, is_public: true };
   assert.equal(podSummary(pod, "u1").membership, "owner");
-  assert.equal(podSummary(pod, "u2").membership, "member");
-  assert.equal(podSummary(pod, "u3", { pendingRequest: true }).membership, "requested");
+  assert.equal(podSummary({ ...pod, viewer_is_member: true }, "u2").membership, "member");
+  assert.equal(podSummary({ ...pod, viewer_requested: true }, "u3").membership, "requested");
+  assert.equal(podSummary({ ...pod, viewer_invited: true }, "u3").membership, "invited");
+  assert.equal(podSummary(pod, "u3").membership, "none");
   assert.equal(JSON.stringify(podSummary(pod, "u1")).includes("SECRET"), false);
 });
 
-test("sanitize strips mongo operators from input", () => {
+test("sanitize strips operator-like keys from input", () => {
   const req = { body: { email: { $gt: "" }, nested: { "a.b": 1, ok: 2 } }, params: {}, query: { q: "x", $where: "1" } };
   sanitize(req, {}, () => {});
   assert.deepEqual(req.body, { email: {}, nested: { ok: 2 } });
   assert.deepEqual(req.query, { q: "x" });
 });
 
-test("regex escaping and token helpers", () => {
-  assert.equal(new RegExp(escapeRegex("a.b(c")).test("a.b(c"), true);
-  assert.equal(new RegExp(escapeRegex(".*")).test("abc"), false);
+test("token helpers", () => {
   const { token, hash } = createResetToken();
   assert.equal(hashToken(token), hash);
   assert.notEqual(token, hash);
-  const jwt = signAccessToken({ _id: "abc", token_version: 3 });
+  const jwt = signAccessToken({ id: "abc", token_version: 3 });
   assert.equal(verifyAccessToken(jwt).tv, 3);
+  assert.equal(verifyAccessToken(jwt).sub, "abc");
 });
 
 test("public assets can be embedded by a frontend on another site", async () => {
@@ -84,4 +85,13 @@ test("public assets can be embedded by a frontend on another site", async () => 
   const res = await request(createApp()).get("/");
   assert.equal(res.headers["cross-origin-resource-policy"], "cross-origin");
   assert.equal(res.headers["x-powered-by"], undefined);
+});
+
+test("ids must be UUIDs and like-patterns escape wildcards", () => {
+  const { isId } = require("../src/lib/ids");
+  const { likePattern } = require("../src/lib/text");
+  assert.equal(isId("8f0c6a51-2d1e-4c39-9a57-1b2f3c4d5e6f"), true);
+  assert.equal(isId("64b000000000000000000001"), false);
+  assert.equal(isId("'; drop table users; --"), false);
+  assert.equal(likePattern("50%_off\\"), "%50\\%\\_off\\\\%");
 });

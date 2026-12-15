@@ -1,6 +1,6 @@
 const { z } = require("zod");
-const { SUBJECTS } = require("../models/pods");
-const { ACADEMIC_LEVELS } = require("../models/users");
+const { SUBJECTS, ACADEMIC_LEVELS } = require("./constants");
+const { UUID } = require("./ids");
 
 const trimmed = (max) => z.string().trim().max(max);
 const tag = z.string().trim().toLowerCase().min(1).max(30).regex(/^[\p{L}\p{N} +#.\-]+$/u, "Use letters, numbers and spaces only");
@@ -98,7 +98,7 @@ module.exports = {
   signup, login, forgot, reset, changePassword, profile, podCreate, podUpdate, podQuery,
   sessionCreate, sessionUpdate, post, linkResource, fileResource,
   joinRequest: z.object({ message: trimmed(300).default("") }),
-  invite: z.object({ user_id: z.string().regex(/^[a-f\d]{24}$/i, "Invalid user") }),
+  invite: z.object({ user_id: z.string().regex(UUID, "Invalid user") }),
   checkin: z.object({ note: trimmed(280).default("") }),
   goal: z.object({ title: trimmed(140).min(1, "Write a goal") }),
   goalUpdate: z.object({ title: trimmed(140).min(1).optional(), done: z.boolean().optional() }),

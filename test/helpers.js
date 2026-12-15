@@ -1,33 +1,29 @@
 process.env.NODE_ENV = "test";
-const mongoose = require("mongoose");
 const request = require("supertest");
+const { connectDatabase, closeDatabase, db } = require("../src/db");
 
-let memoryServer = null;
 let app = null;
 
-// Integration tests need a real MongoDB: MONGODB_URI_TEST (CI uses a service
-// container) or mongodb-memory-server when its binary can be downloaded.
+// Integration tests use DATABASE_URL_TEST (CI runs a PostgreSQL service) or,
+// when it is unset, an in-memory PGlite database.
 async function setup() {
-  let uri = process.env.MONGODB_URI_TEST;
-  if (!uri) {
-    const { MongoMemoryReplSet } = require("mongodb-memory-server");
-    memoryServer = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
-    uri = memoryServer.getUri();
+  const url = process.env.DATABASE_URL_TEST || "pglite://memory";
+  if (!url.startsWith("pglite:")) {
+    // Start from an empty schema so re-runs are deterministic.
+    const { Client } = require("pg");
+    const c = new Client({ connectionString: url });
+    await c.connect();
+    await c.query("drop schema public cascade; create schema public;");
+    await c.end();
   }
-  const dbName = `lp_test_${process.pid}_${Date.now()}`;
-  await mongoose.connect(uri, { dbName });
+  await connectDatabase(url);
   const { createApp } = require("../src/server");
   app = createApp();
-  await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
   return app;
 }
 
 async function teardown() {
-  if (mongoose.connection.readyState === 1) {
-    await mongoose.connection.db.dropDatabase();
-    await mongoose.disconnect();
-  }
-  if (memoryServer) await memoryServer.stop();
+  await closeDatabase();
 }
 
 let counter = 0;
@@ -64,4 +60,4 @@ const podPayload = (o = {}) => ({
   ...o,
 });
 
-module.exports = { setup, teardown, signup, api, podPayload, getApp: () => app };
+module.exports = { setup, teardown, signup, api, podPayload, db, getApp: () => app };

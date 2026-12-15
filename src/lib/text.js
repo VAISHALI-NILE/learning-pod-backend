@@ -1,3 +1,3 @@
-// Escape user input for safe use inside a RegExp.
-const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-module.exports = { escapeRegex };
+// Build a case-insensitive "contains" pattern for ILIKE, escaping wildcards.
+const likePattern = (s) => `%${String(s).replace(/[\\%_]/g, "\\$&")}%`;
+module.exports = { likePattern };
