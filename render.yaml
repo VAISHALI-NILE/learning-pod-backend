@@ -8,6 +8,7 @@ services:
     name: learning-pod-api
     runtime: node
     plan: free
+    region: singapore
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /api/health
