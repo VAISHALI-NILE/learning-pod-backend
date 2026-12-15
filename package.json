@@ -1,28 +1,39 @@
 {
   "name": "server",
   "version": "1.0.0",
-  "main": "index.js",
+  "main": "src/app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "start": "node src/app.js",
+    "dev": "node --watch src/app.js",
+    "import-legacy": "node scripts/import-from-mongo.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "@google/generative-ai": "^0.19.0",
-    "axios": "^1.7.7",
     "bcryptjs": "^2.4.3",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "express": "^4.19.2",
-    "firebase-admin": "^12.6.0",
-    "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.6.1",
-    "multer": "^1.4.5-lts.1",
-    "pdf-parse": "^1.1.1",
-    "socket-io": "^1.0.0",
-    "socket.io": "^4.7.5",
-    "textract": "^2.5.0"
+    "compression": "^1.8.2",
+    "cors": "^2.8.6",
+    "dotenv": "^16.6.1",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.5",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "supertest": "^7.3.2"
+  },
+  "optionalDependencies": {
+    "mongodb": "^7.10.0"
   }
 }
